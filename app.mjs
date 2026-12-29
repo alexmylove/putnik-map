@@ -1,6 +1,6 @@
-import {measure,progress,change,archive,meters,validate} from './walk.mjs'
+import {measure,progress,change,archive,meters,validate,point} from './walk.mjs'
 import {read,save,subscribe} from './storage.mjs'
-import {search,route,article} from './services.mjs'
+import {search,route,article} from './services.mjs?v=3'
 import {icon} from './icons.mjs'
 import * as map from './map.mjs'
 
@@ -91,6 +91,17 @@ async function init(){
     const sample={version:1,demo:true,from:'Интерлакен',to:'Бриенц',speed:5,path,history:[],running:true,time:Date.now(),offset:measure(path).total*.38}
     install(await save(sample,undefined))
   }
+  if(location.hash.startsWith('#route=')){
+    const points=location.hash.slice(7).split(';').map(s=>s.split(',').map(Number))
+    if(points.length===2&&points.every(p=>point(p)&&Math.abs(p[0])<85)){
+      history.replaceState(null,'',location.pathname+location.search)
+      begin(false)
+      await pick(points[0])
+      pick(points[1])
+      map.fit(points)
+      return
+    }
+  }
   welcome()
 }
 function welcome(){
@@ -153,8 +164,9 @@ function refreshPlan(){
   $('end').textContent='Б  ·  '+(plan.b?.name||'Куда')
   $('start').classList.toggle('active',plan.field==='a')
   $('end').classList.toggle('active',plan.field==='b')
-  $('hint').textContent='Укажите '+(plan.field==='a'?'старт':'цель')+' на карте или через поиск.'
-  $('go').disabled=!plan.route
+  $('hint').textContent=plan.message||'Укажите '+(plan.field==='a'?'старт':'цель')+' на карте или через поиск.'
+  $('go').disabled=plan.sending||(!plan.route&&!plan.failed)
+  $('go').innerHTML=plan.loading?'Строим маршрут…':plan.failed?'Построить заново':plan.sending?'Уточняем путь…':'Отправиться в путь '+icon('arrow')
   map.preview(plan)
 }
 $('new').onclick=()=>begin(false)
@@ -176,25 +188,43 @@ async function pick(pos,name){
   routeRequest?.abort()
   plan[plan.field]={pos,name:name||coord(pos)}
   plan.route=null
+  plan.failed=false
+  plan.message=''
+  plan.loading=!!(plan.a&&plan.b)
+  if(plan.loading)plan.message='Ищем пеший путь между А и Б…'
   $('summary').textContent=''
   plan.field=plan.a?'b':'a'
   refreshPlan()
   if(!plan.a||!plan.b)return
   if(plan.redirect)plan.a.pos=position().pos
   const request=routeRequest=new AbortController()
-  $('hint').textContent='Ищем пеший путь…'
+  const slow=setTimeout(()=>{
+    if(!request.signal.aborted&&plan?.loading){
+      plan.message='Проверяем запасной сервис. Обе точки сохранены.'
+      $('hint').textContent=plan.message
+    }
+  },5500)
   try{
     const result=await route(plan.a.pos,plan.b.pos,request.signal)
     if(request.signal.aborted)return
     plan.route=result
+    plan.loading=false
+    plan.message=distance(result.total)+'  ·  '+duration(result.total*3.6/state.speed)+'  ·  '+state.speed+' км/ч'
     refreshPlan()
     const gap=Math.max(meters(plan.a.pos,result.path[0]),meters(plan.b.pos,result.path.at(-1)))
-    $('hint').textContent=distance(result.total)+'  ·  '+duration(result.total*3.6/state.speed)+'  ·  '+state.speed+' км/ч'
     $('summary').textContent=gap>20?'Точки привязаны к дороге. Смещение до '+Math.ceil(gap)+' м.':'Пешком · '+result.provider
     map.fit(result.path)
-  }catch(e){if(!request.signal.aborted)$('hint').textContent=e.message}
+  }catch(e){
+    if(!request.signal.aborted){
+      plan.loading=false
+      plan.failed=true
+      plan.message=e.message
+      refreshPlan()
+    }
+  }finally{clearTimeout(slow)}
 }
 $('go').onclick=async()=>{
+  if(plan?.failed)return pick(plan[plan.field].pos,plan[plan.field].name)
   if(!plan?.route||plan.sending)return
   const selected=plan
   selected.sending=true

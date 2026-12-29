@@ -1,0 +1,1 @@
+[out:json][timeout:60];way["highway"~"^(footway|pedestrian|steps|path|residential|living_street|service|unclassified|tertiary|secondary|primary|trunk|track|road|cycleway|primary_link|secondary_link|tertiary_link|trunk_link)$"]["access"!~"^(private|no)$"]["foot"!~"^(private|no|use_sidepath)$"]["area"!="yes"](52.20,104.10,52.39,104.45);out body geom qt;

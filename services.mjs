@@ -1,32 +1,57 @@
 import {meters,measure} from './walk.mjs'
+import {covered,localPath} from './local.mjs'
 const pair=p=>[p[1],p[0]].map(n=>n.toFixed(6)).join(',')
 async function json(url,signal,timeout=14000){
-  const r=await fetch(url,{signal:AbortSignal.any([signal,AbortSignal.timeout(timeout)])})
-  if(!r.ok)throw Error('HTTP '+r.status)
-  return r.json()
+  const c=new AbortController()
+  const cancel=()=>c.abort()
+  signal.addEventListener('abort',cancel,{once:true})
+  const timer=setTimeout(cancel,timeout)
+  try{
+    const r=await fetch(url,{signal:c.signal})
+    if(!r.ok)throw Error('HTTP '+r.status)
+    return await r.json()
+  }finally{clearTimeout(timer);signal.removeEventListener('abort',cancel)}
 }
 export async function route(a,b,signal){
   if(meters(a,b)<10)throw Error('Выберите цель хотя бы в 10 м от старта')
+  const controller=new AbortController()
+  const cancel=()=>controller.abort()
+  signal.addEventListener('abort',cancel,{once:true})
+  const child=controller.signal
   const providers=[
     ['BRouter',async()=>{
       const q=new URLSearchParams({lonlats:pair(a)+'|'+pair(b),profile:'hiking-beta',alternativeidx:'0',format:'geojson'})
-      return (await json('https://brouter.de/brouter?'+q,signal,25000)).features[0].geometry.coordinates
+      return (await json('https://brouter.de/brouter?'+q,child,22000)).features[0].geometry.coordinates
     }],
     ['OSRM Foot',async()=>{
       const url='https://routing.openstreetmap.de/routed-foot/route/v1/driving/'+pair(a)+';'+pair(b)+'?overview=full&geometries=geojson&steps=false'
-      return (await json(url,signal,20000)).routes[0].geometry.coordinates
+      return (await json(url,child,17000)).routes[0].geometry.coordinates
     }]
   ]
+  if(covered(a,b))providers.unshift(['Иркутск · OSM',async()=>localPath(a,b),true])
   let far=false
-  for(const [provider,get] of providers){
-    try{
-      const path=(await get()).map(([x,y])=>[y,x])
-      const track=measure(path)
-      if(meters(a,path[0])>350||meters(b,path.at(-1))>350){far=true;continue}
-      return {...track,provider}
-    }catch{signal.throwIfAborted()}
+  const tasks=providers.map(async ([provider,get,local],i)=>{
+    if(i)await new Promise((resolve,reject)=>{
+      const timer=setTimeout(resolve,i*2600)
+      child.addEventListener('abort',()=>{clearTimeout(timer);reject(Error('Отмена'))},{once:true})
+    })
+    if(child.aborted)throw Error('Отмена')
+    const coords=await get()
+    const path=local?coords:coords.map(([x,y])=>[y,x])
+    const track=measure(path)
+    if(meters(a,path[0])>350||meters(b,path.at(-1))>350){far=true;throw Error('Далеко')}
+    return {...track,provider}
+  })
+  const timeout=setTimeout(cancel,26500)
+  try{
+    return await Promise.race([Promise.any(tasks),new Promise((_,reject)=>child.addEventListener('abort',()=>reject(Error('Отмена')),{once:true}))])
+  }catch{
+    throw Error(far?'Слишком далеко от дороги. Поставьте точку ближе к тропе.':'Не удалось построить пеший путь. Повторите попытку или передвиньте точку ближе к дороге.')
+  }finally{
+    clearTimeout(timeout)
+    signal.removeEventListener('abort',cancel)
+    cancel()
   }
-  throw Error(far?'Слишком далеко от дороги. Поставьте точку ближе к тропе.':'Пеший путь не найден или сервис недоступен. Попробуйте более близкую точку на дороге.')
 }
 export async function search(q,signal){
   const coords=q.trim().split(/[,; ]+/).map(Number)
