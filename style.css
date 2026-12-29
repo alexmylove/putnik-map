@@ -21,7 +21,7 @@ i{display:inline-flex}
 header{height:138px;background:url(alpine.svg) center bottom/cover;display:flex;align-items:flex-start;padding:15px 22px;gap:12px}
 h1,h2,p{margin:0}
 h1{font-size:34px;font-weight:800;letter-spacing:-1.9px;line-height:1.2}
-#sample{margin-top:10px;font-size:11px;border:1px solid #183f3644;padding:2px 7px;border-radius:20px}
+#sample{margin-top:10px;font-size:11px;background:#fff9e6;border:1px solid #183f3644;padding:2px 7px;border-radius:20px}
 section{padding:20px 22px 18px}
 .row,.headline,.stats,.speeds,.actions,.names,.tabs{display:flex;align-items:center;justify-content:space-between;gap:8px}
 #status{background:#e4f1de;padding:5px 11px;border-radius:20px;font-size:12px;color:#326543}
@@ -92,7 +92,7 @@ footer button{flex:auto;padding:0 8px!important}
 .walker:before{content:'';position:absolute;bottom:0;width:21px;height:11px;background:var(--orange);border:3px solid white;border-radius:50%}
 .moving .walker img{animation:walk .68s infinite alternate ease-in-out;transform-origin:bottom}
 @keyframes walk{from{transform:rotate(-3deg)}to{transform:translateY(-3px) rotate(3deg)}}
-.leaflet-tooltip.place{font:800 13px Manrope,sans-serif;background:var(--paper);color:var(--ink);border:0;border-radius:10px;padding:6px 10px;box-shadow:0 2px 9px #132f2a40}
+.leaflet-tooltip.place{font:800 13px Manrope,sans-serif;background:var(--paper);color:var(--ink);border:0;border-radius:10px;padding:6px 10px;box-shadow:0 2px 9px #132f2a40;max-width:min(170px,30vw);overflow:hidden;text-overflow:ellipsis}
 .leaflet-tooltip.place:before{display:none}
 @media(prefers-reduced-motion:reduce){.moving .walker img{animation:none}}
 @media(max-height:700px){header{height:98px;background-position:50% 65%}section{padding:14px 18px}.names{margin:10px 0}.actions{margin-top:12px}}

@@ -42,7 +42,7 @@ export function archive(state,track,now){
 export function validate(state){
   if(state?.version!==1||!Array.isArray(state.history)||typeof state.running!=='boolean'||
     !Number.isFinite(state.time)||state.time<0||state.time>8e15||
-    !Number.isFinite(state.offset)||state.offset<0||!(state.speed>=1&&state.speed<=100&&Number.isFinite(state.speed)))throw Error('Неверные данные')
+    !Number.isFinite(state.offset)||state.offset<0||!(state.speed>=1&&state.speed<=15&&Number.isInteger(state.speed)))throw Error('Неверные данные')
   for(const leg of [...state.history,state]){
     if(typeof leg.from!=='string'||typeof leg.to!=='string'||leg.from.length>300||leg.to.length>300) throw Error('Неверные названия')
     if(leg!==state&&(!Number.isFinite(leg.end)||Math.abs(leg.end)>8e15))throw Error('Неверная дата')

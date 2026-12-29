@@ -17,7 +17,7 @@ function node(tag,text,cls){
   if(cls)n.className=cls
   return n
 }
-let timer,state,track,plan,routeRequest,worker,towns,tab='town',busy=false,seen,articleRequest
+let timer,state,track,plan,routeRequest,worker,towns,tab='town',busy=false,articleRequest
 function toast(text,ms=4500){
   clearTimeout(timer)
   $('toast').textContent=text
@@ -32,6 +32,7 @@ function speed(v){
   document.querySelectorAll('[data-speed]').forEach(b=>b.classList.toggle('active',+b.dataset.speed===v))
 }
 let mode
+matchMedia('(max-width:760px)').addEventListener('change',()=>{mode=null;tick()})
 function tick(){
   if(!state)return
   const p=position()
@@ -89,10 +90,8 @@ async function init(){
     const path=await (await fetch('alps.json')).json()
     const sample={version:1,demo:true,from:'Интерлакен',to:'Бриенц',speed:5,path,history:[],running:true,time:Date.now(),offset:measure(path).total*.38}
     install(await save(sample,undefined))
-    const existing=await read()
-    if(existing.rev!==state.rev)install(existing)
   }
-  if(!state.demo)welcome()
+  welcome()
 }
 function welcome(){
   try{
@@ -119,7 +118,7 @@ document.addEventListener('visibilitychange',()=>{
 })
 setInterval(()=>{if(!document.hidden)tick()},500)
 $('sample').onclick=()=>toast('Это пример пути в Альпах. «Новый маршрут» позволит выбрать свои точки.')
-$('handle').onclick=()=>{$('panel').classList.toggle('compact');if(!plan)map.fit()}
+$('handle').onclick=()=>{if(!plan){$('panel').classList.toggle('compact');map.fit()}}
 $('speed').oninput=e=>speed(+e.target.value)
 function setSpeed(v){
   if(state)commit(change(state,track,Date.now(),{speed:v}))
@@ -132,6 +131,7 @@ function leavePlan(){
   routeRequest?.abort()
   plan=null
   $('dashboard').hidden=false
+  $('handle').hidden=false
   $('planner').hidden=true
   $('results').hidden=true
   map.preview(null)
@@ -141,6 +141,7 @@ function begin(redirect){
   map.stopFollow()
   plan={redirect,field:redirect?'b':'a',a:redirect?{pos:position().pos,name:'Путник'}:null}
   $('dashboard').hidden=true
+  $('handle').hidden=true
   $('planner').hidden=false
   $('planTitle').textContent=redirect?'Новая цель':'Новый маршрут'
   $('start').disabled=redirect
@@ -159,7 +160,10 @@ function refreshPlan(){
 $('new').onclick=()=>begin(false)
 $('redirect').onclick=()=>begin(true)
 $('cancel').onclick=()=>{leavePlan();map.fit()}
-$('fit').onclick=()=>map.fit(plan?.route?.path||[plan?.a?.pos,plan?.b?.pos].filter(Boolean).length&&[plan?.a?.pos,plan?.b?.pos].filter(Boolean)||undefined)
+$('fit').onclick=()=>{
+  const points=[plan?.a?.pos,plan?.b?.pos].filter(Boolean)
+  map.fit(plan?.route?.path||(points.length?points:undefined))
+}
 $('start').onclick=()=>{plan.field='a';refreshPlan()}
 $('end').onclick=()=>{plan.field='b';refreshPlan()}
 map.onPick(p=>{
@@ -206,7 +210,8 @@ $('go').onclick=async()=>{
     if(plan.redirect&&meters(result.path[0],p.pos)>15)throw Error('Путник уже дальше. Поставьте на паузу и выберите цель снова.')
     const history=state.demo&&!plan.redirect?[]:archive(state,track,now)
     const from=plan.redirect?(p.remaining?'На пути':state.to):plan.a.name
-    const path=result.path
+    // Bridge only sub-street routing snap errors at the point of diversion.
+    const path=plan.redirect&&meters(p.pos,result.path[0])>0.01?[p.pos,...result.path]:result.path
     const next={version:1,history,from,to:plan.b.name,speed:state.speed,path,running:true,time:now,offset:0}
     if(await commit(next,true))toast('В путь! Прогресс сохраняется автоматически.')
   }catch(e){if(plan===selected)$('hint').textContent=e.message}

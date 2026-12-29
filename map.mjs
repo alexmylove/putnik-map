@@ -1,7 +1,6 @@
 import {icon} from './icons.mjs'
-import {locate} from './walk.mjs'
 const el=id=>document.getElementById(id)
-const map=L.map('map',{zoomControl:false,zoomSnap:.25,worldCopyJump:true,minZoom:2,maxZoom:19,preferCanvas:true}).setView([46.72,7.93],12)
+const map=L.map('map',{zoomControl:false,zoomSnap:.25,worldCopyJump:true,minZoom:2,maxZoom:19})
 map.attributionControl.setPrefix(false)
 L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · <a href="https://brouter.de/">BRouter</a> · <a href="https://routing.openstreetmap.de/">OSRM</a>',maxZoom:19}).addTo(map)
 const history=L.layerGroup().addTo(map),active=L.layerGroup().addTo(map),draft=L.layerGroup().addTo(map)
@@ -20,11 +19,11 @@ function pin(pos,title,first,layer){
 function line(path,layer,color,weight=5,options={}){
   return L.polyline(path,{weight,color,interactive:false,smoothFactor:.4,...options}).addTo(layer)
 }
-let walker,doneLine,tip,oldIndex=-1,follow=false,previous,stored=[]
+let walker,doneLine,tip,oldIndex=-1,follow=false,previous,stored=[],future=[]
 const small=()=>matchMedia('(max-width:760px)').matches
 function padding(){
   const panel=el('panel').getBoundingClientRect()
-  return small()?{paddingTopLeft:[32,110],paddingBottomRight:[53,panel.height+69]}:
+  return small()?{paddingTopLeft:[54,138],paddingBottomRight:[87,Math.min(panel.height+69,innerHeight-200)]}:
     {paddingTopLeft:[panel.right+62,125],paddingBottomRight:[100,100]}
 }
 function offset(){
@@ -49,12 +48,11 @@ export function render(state,track){
   active.clearLayers()
   for(const leg of state.history)line(leg.path,history,orange,4,{opacity:.78})
   stored=track.path
-  line(stored,active,'#fffcf2',9)
-  line(stored,active,green,5,{dashArray:'8 10'})
+  future=[line(stored,active,'#fffcf2',9),line(stored,active,green,5,{dashArray:'8 10'})]
   doneLine=line([],active,orange,6)
   tip=line([],active,orange,6)
   pin(stored[0],state.from,true,active)
-  pin(stored.at(-1),state.to,false,active)
+  future.push(pin(stored.at(-1),state.to,false,active))
   walker=marker(stored[0],'<div class="walker"><img src="hiker.svg" alt=""></div>',[52,68],[26,60],active,'Путник',1000)
   walker.on('click',()=>el('follow').click())
   oldIndex=-1
@@ -68,7 +66,7 @@ export function update({pos,low},moving){
   tip.setLatLngs([stored[low],pos])
   walker.setLatLng(pos)
   el('map').classList.toggle('moving',moving)
-  if(follow&&!map.distance(map.getCenter(),pos).toString().includes('NaN')){
+  if(follow){
     const target=map.project(xy(pos)).add(offset())
     if(target.distanceTo(map.project(map.getCenter()))>14)center(pos)
   }
@@ -76,10 +74,14 @@ export function update({pos,low},moving){
 export function preview(plan){
   draft.clearLayers()
   if(!plan){
+    for(const layer of future)if(!active.hasLayer(layer))active.addLayer(layer)
+    doneLine?.bringToFront()
+    tip?.bringToFront()
     if(!map.hasLayer(active))active.addTo(map)
     return
   }
   if(!plan.redirect)active.remove()
+  else for(const layer of future)active.removeLayer(layer)
   if(plan.route){
     line(plan.route.path,draft,'white',9)
     line(plan.route.path,draft,green,5,{dashArray:'8 9'})
@@ -101,6 +103,4 @@ el('follow').onclick=()=>{
   el('follow').setAttribute('aria-pressed','true')
   center(previous,Math.max(16,map.getZoom()))
 }
-export function showLeg(path){fit(path)}
-export function currentZoom(){return map.getZoom()}
 
