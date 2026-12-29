@@ -1,4 +1,4 @@
-import {locate,measure,meters} from './walk.mjs'
+import {locate,measure,meters,trackFor} from './walk.mjs?v=4'
 const index=fetch('places/index.json').then(r=>r.json()).then(keys=>new Set(keys))
 const cache=new Map()
 async function cell(key){
@@ -39,7 +39,7 @@ if(typeof WorkerGlobalScope!=='undefined'){
     try{
       const history=[]
       for(const path of data.history)history.push(...await settlements(measure(path)))
-      postMessage({history,current:await settlements(measure(data.path))})
+      postMessage({history,current:await settlements(trackFor(data.path))})
     }catch{postMessage({error:true})}
   }
 }

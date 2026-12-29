@@ -1,7 +1,7 @@
 import {meters,measure} from './walk.mjs'
 import {covered,localPath} from './local.mjs'
 const pair=p=>[p[1],p[0]].map(n=>n.toFixed(6)).join(',')
-async function json(url,signal,timeout=14000){
+export async function json(url,signal,timeout=14000){
   const c=new AbortController()
   const cancel=()=>c.abort()
   signal.addEventListener('abort',cancel,{once:true})
@@ -61,15 +61,4 @@ export async function search(q,signal){
     const p=f.properties
     return {name:p.name||p.street||q,info:[p.city,p.state,p.country].filter(s=>s&&s!==p.name).join(', '),pos:f.geometry.coordinates.slice(0,2).reverse()}
   })
-}
-export async function article([y,x,ru,,country,,name],signal){
-  for(const lang of ['ru','en']){
-    try{
-      const params=new URLSearchParams({action:'query',format:'json',origin:'*',generator:'geosearch',ggscoord:y+'|'+x,ggsradius:3500,ggslimit:24,prop:'extracts|info',inprop:'url',exintro:1,explaintext:1,exchars:700,exlimit:20})
-      const r=await json('https://'+lang+'.wikipedia.org/w/api.php?'+params,signal,9000)
-      const page=Object.values(r.query.pages).find(p=>[ru,name].some(n=>p.title.split(/ [(]|, /)[0].toLowerCase()===n.toLowerCase())&&p.extract)
-      if(page)return page
-    }catch{signal.throwIfAborted()}
-  }
-  return null
 }

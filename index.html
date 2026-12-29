@@ -7,9 +7,9 @@
 <title>Путник — путешествие по карте мира</title>
 <link rel="icon" href="mark.svg">
 <link rel="stylesheet" href="vendor/leaflet.css">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=4">
 <script src="vendor/leaflet.js"></script>
-<script type="module" src="app.mjs?v=3"></script>
+<script type="module" src="app.mjs?v=4"></script>
 </head>
 <body>
 <main id="map" aria-label="Интерактивная карта мира"></main>
@@ -29,13 +29,15 @@
 <section id="dashboard">
 <div class="headline"><span id="status">Загрузка</span><button class="link" id="journal"><i data-icon="book"></i>Журнал</button></div>
 <div class="names"><span id="from"></span><i data-icon="arrow"></i><span id="to"></span></div>
+<button id="destination" title="Показать точку на карте"></button>
 <div class="stats"><div>Пройдено<strong id="distance">—</strong></div><div>Осталось<strong id="left">—</strong></div><div>До цели<strong id="eta">—</strong></div></div>
 <progress id="progress" max="1" value="0"></progress>
-<div class="row"><label for="speed">Скорость</label><b id="rate"></b></div>
-<input id="speed" type="range" min="1" max="15" step="1" value="5">
-<div class="speeds"><button data-speed="3">Прогулка</button><button data-speed="5">Шаг</button><button data-speed="10">Бег</button><button data-speed="15">Спринт</button></div>
+<div class="row rate"><label for="speed">Скорость</label><button id="turbo" aria-pressed="false">Тест · 5000</button><b><input type="number" aria-label="Скорость в км/ч" id="rate" min="1" max="200" value="5"> км/ч</b></div>
+<input id="speed" type="range" min="1" max="200" step="1" value="5">
+<div class="speeds"><button data-speed="5">5</button><button data-speed="15">15</button><button data-speed="50">50</button><button data-speed="100">100</button><button data-speed="200">200</button></div>
 <div class="actions"><button id="pause" class="secondary"></button><button id="redirect" class="primary"><i data-icon="flag"></i>Сменить цель</button></div>
-<button class="link" id="new"><i data-icon="plus"></i>Новый маршрут</button>
+<div class="row tools"><button class="link" id="new"><i data-icon="plus"></i>Новый маршрут</button><button class="link" id="relocate"><i data-icon="locate"></i>Перенести</button></div>
+<button id="history" class="link"><i data-icon="book"></i>История маршрутов</button>
 </section>
 <section id="planner" hidden>
 <div class="row"><h2 id="planTitle"></h2><button class="icon" id="cancel" title="Отменить"><i data-icon="close"></i></button></div>
@@ -47,6 +49,7 @@
 </aside>
 <div id="legend" class="surface"><span>Пройдено</span><span>Впереди</span></div>
 <div id="toast" hidden role="status"></div>
+<button class="surface" id="back" hidden>← К истории маршрутов</button>
 <dialog id="log">
 <div class="row"><h2>Путевой журнал</h2><button class="icon" id="close" title="Закрыть"><i data-icon="close"></i></button></div>
 <p id="lifetime"></p>
@@ -56,7 +59,7 @@
 <a id="google" target="_blank" rel="noopener">Путник в Google Картах ↗</a>
 <p>Прогресс хранится в этом браузере. Движение рассчитывается и после закрытия страницы.</p>
 <div class="row"><button id="export" class="secondary">Скачать путь</button><button id="import" class="secondary">Загрузить из файла</button><input id="file" type="file" accept=".json" hidden></div>
-<small>Места поблизости по данным <a href="https://www.geonames.org/" target="_blank">GeoNames</a> · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. Выдержки из Википедии · <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>. Если нет русской справки, показываем английскую.</small>
+<small>Места поблизости по данным <a href="https://www.geonames.org/" target="_blank">GeoNames</a> · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. Выдержки из Википедии · <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>. Статьи отсортированы по размеру в байтах.</small>
 </footer>
 </dialog>
 <noscript>Для работы карты включите JavaScript.</noscript>

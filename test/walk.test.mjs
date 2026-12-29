@@ -40,7 +40,7 @@ test('повторяющиеся координаты и обратная кор
 })
 test('проверка резервной копии',()=>{
   assert.equal(validate(start),start)
-  for(const patch of [{path:[]},{path:[[0,181],[3,4]]},{speed:-3},{speed:60},{history:[{path}]},{offset:NaN}]){
+  for(const patch of [{path:[]},{path:[[0,181],[3,4]]},{speed:-3},{speed:5001},{history:[{path}]},{offset:NaN}]){
     assert.throws(()=>validate({...start,...patch}))
   }
 })
