@@ -5,6 +5,38 @@ export const coord=p=>p.map(n=>n.toFixed(5)).join(', ')
 export const isCoord=name=>/^[-+\d.,;\s]+$/.test(name)
 const pending=new Map(),names=new Map()
 const nameKey=p=>'putnik-place:'+coord(p)
+const localFiles=new Map()
+async function localFile(file){
+  if(!localFiles.has(file))localFiles.set(file,fetch('places/'+file+'.json').then(r=>r.json()))
+  return localFiles.get(file)
+}
+export async function localObject([y,x]){
+  const irk=y>52.19&&y<52.41&&x>104.08&&x<104.48
+  const alps=y>46.66&&y<46.79&&x>7.82&&x<8.07
+  if(!irk&&!alps)return
+  const [objects,streets]=await Promise.all([localFile(irk?'irk-geo':'alps-geo'),irk?localFile('irk-streets'):[]])
+  let best=50,result
+  const scale=111195*Math.cos(y*Math.PI/180)
+  for(const [name,,type,id,points] of objects){
+    for(const [lat,lon] of points){
+      const d=Math.hypot((lat-y)*111195,(lon-x)*scale)
+      if(d<best){best=d;result={name,type,id}}
+    }
+  }
+  for(const [name,id,path] of streets){
+    for(let i=1;i<path.length;i++){
+      const a=path[i-1],b=path[i]
+      const ax=(a[1]-x)*scale,ay=(a[0]-y)*111195
+      const dx=(b[1]-a[1])*scale,dy=(b[0]-a[0])*111195
+      const f=Math.min(1,Math.max(0,-(ax*dx+ay*dy)/(dx*dx+dy*dy||1)))
+      const d=Math.hypot(ax+f*dx,ay+f*dy)
+      if(d<best&&d<32&&!(result?.type==='bridge'&&best<25)){
+        best=d;result={name:name+', Иркутск',id:'w'+id,path}
+      }
+    }
+  }
+  return result
+}
 export function label(p,name){
   if(name&&!isCoord(name))return name
   const key=nameKey(p)
@@ -30,6 +62,8 @@ async function closestTown([lat,lon]){
   return closest.town[2]+(closest.d>5000?' · '+Math.round(closest.d/1000)+' км':'')
 }
 async function resolveName([lat,lon]){
+  const local=await localObject([lat,lon]).catch(()=>null)
+  if(local)return local.name
   try{
     const url='https://photon.komoot.io/reverse?'+new URLSearchParams({lat,lon,limit:10})
     const {features}=await json(url,new AbortController().signal,6500)

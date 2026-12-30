@@ -34,7 +34,11 @@ export function drawNotes(items,open){
     pin.on('click',()=>open(n))
   }
 }
-let picked,clickTimer,pendingClick
+let picked,clickTimer,pendingClick,street
+export function highlight(path){
+  street?.remove()
+  street=line(path,map,'#bd4428',6,{opacity:.76})
+}
 export function clearPick(){
   clearTimeout(clickTimer)
   pendingClick=null
@@ -47,7 +51,7 @@ export function inspect(pos,box){
   const pad=padding()
   picked.bindPopup(box,{maxWidth:248,minWidth:200,autoPanPaddingTopLeft:[small()?15:pad.paddingTopLeft[0],76],autoPanPaddingBottomRight:[small()?15:65,small()?Math.min(innerHeight-290,el('panel').offsetHeight+28):42],className:'object-popup'}).openPopup()
   const current=picked
-  current.on('popupclose',()=>{if(picked===current)picked=null;current.remove()})
+  current.on('popupclose',()=>{street?.remove();if(picked===current)picked=null;current.remove()})
 }
 export function rename(from,to){
   for(const [p,text] of [[startPin,from],[endPin,to]]){

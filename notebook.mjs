@@ -36,7 +36,7 @@ export function floatingJournal(){
   }
   $('fold').onclick=()=>fold(!log.classList.contains('folded'))
   window.addEventListener('resize',()=>place())
-  new ResizeObserver(()=>place()).observe(log)
+  new ResizeObserver(()=>{if(!drag)place()}).observe(log)
   return {fold,saved:()=>saved,store,show(tab){
     if(!log.open)log.show()
     store({open:true,tab})

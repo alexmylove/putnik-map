@@ -1,11 +1,11 @@
 import {measure,progress,change,archive,meters,validate,point,trackFor} from './walk.mjs?v=5'
 import {itinerary,checkExtras,journal,capacity} from './journey.mjs'
-import {floatingJournal,noteEditor} from './notebook.mjs'
+import {floatingJournal,noteEditor} from './notebook.mjs?v=6'
 import {read,save,subscribe} from './storage.mjs'
 import {search,route} from './services.mjs?v=4'
-import {coord,nearby,label,articles,isCoord} from './geography.mjs'
+import {coord,nearby,label,articles,isCoord,localObject} from './geography.mjs?v=6'
 import {icon} from './icons.mjs'
-import * as map from './map.mjs?v=5'
+import * as map from './map.mjs?v=6'
 
 const $=id=>document.getElementById(id)
 const distance=d=>d<1000?Math.floor(d)+' м':(d/1000).toLocaleString('ru',{maximumFractionDigits:2,minimumFractionDigits:2})+' км'
@@ -315,6 +315,12 @@ function inspect(pos,name){
   const osmId=match?.town[5]?.match(/^osm:([nwr])(\d+)$/)
   osm.href=osmId?'https://www.openstreetmap.org/'+({n:'node',w:'way',r:'relation'})[osmId[1]]+'/'+osmId[2]:'https://www.openstreetmap.org/?mlat='+pos[0]+'&mlon='+pos[1]+'#map=18/'+pos.join('/')
   osm.target='_blank';osm.rel='noopener'
+  if(!name||isCoord(name))localObject(pos).then(item=>{
+    if(!item||!box.isConnected)return
+    heading.textContent=item.name
+    if(item.path)map.highlight(item.path)
+    if(/^[nwr]\d+$/.test(item.id))osm.href='https://www.openstreetmap.org/'+({n:'node',w:'way',r:'relation'})[item.id[0]]+'/'+item.id.slice(1)
+  }).catch(()=>{})
   box.append(actions,osm)
   map.inspect(pos,box)
 }
