@@ -23,6 +23,32 @@ let walker,doneLine,tip,oldIndex=-1,follow=false,previous,stored=[],future=[],st
 function dot(pos,layer){
   return marker(pos,'<div class="walker"></div>',[24,24],[12,12],layer,'Путник',1000)
 }
+function numbered(stops,layer){
+  return stops.map((s,i)=>marker(s.pos,'<div class="numbered">'+(i+1)+'</div>',[27,27],[13,13],layer,s.name,360))
+}
+const notes=L.layerGroup().addTo(map)
+export function drawNotes(items,open){
+  notes.clearLayers()
+  for(const n of items){
+    const pin=marker(n.pos,'<div class="memo-pin">'+icon('book')+'</div>',[32,38],[16,38],notes,'Заметка · '+n.name,1300)
+    pin.on('click',()=>open(n))
+  }
+}
+let picked,clickTimer,pendingClick
+export function clearPick(){
+  clearTimeout(clickTimer)
+  pendingClick=null
+  if(picked){picked.remove();picked=null}
+}
+export function inspect(pos,box){
+  clearPick()
+  stopFollow()
+  picked=L.circleMarker(pos,{radius:8,weight:3,color:'white',fillColor:'#bd4428',fillOpacity:1}).addTo(map)
+  const pad=padding()
+  picked.bindPopup(box,{maxWidth:248,minWidth:200,autoPanPaddingTopLeft:[small()?15:pad.paddingTopLeft[0],76],autoPanPaddingBottomRight:[small()?15:65,small()?Math.min(innerHeight-290,el('panel').offsetHeight+28):42],className:'object-popup'}).openPopup()
+  const current=picked
+  current.on('popupclose',()=>{if(picked===current)picked=null;current.remove()})
+}
 export function rename(from,to){
   for(const [p,text] of [[startPin,from],[endPin,to]]){
     if(!p)continue
@@ -37,7 +63,7 @@ export function resetHistory(){
   if(!map.hasLayer(active))active.addTo(map)
   if(!map.hasLayer(history))history.addTo(map)
 }
-export function showLeg(path,from,to){
+export function showLeg(path,from,to,stops=[]){
   resetHistory()
   active.remove()
   history.remove()
@@ -45,6 +71,7 @@ export function showLeg(path,from,to){
   line(path,selected,orange,6)
   pin(path[0],from,true,selected)
   pin(path.at(-1),to,false,selected)
+  numbered(stops,selected)
   el('back').hidden=false
   fit(path)
 }
@@ -85,6 +112,7 @@ export function render(state,track){
     startPin=pin(stored[0],state.from,true,active)
     endPin=pin(stored.at(-1),state.to,false,active)
     future.push(endPin)
+    future.push(...numbered(state.stops||[],active))
   }
   doneLine=line([],active,orange,6)
   tip=line([],active,orange,6)
@@ -124,11 +152,20 @@ export function preview(plan){
   if(plan.move&&plan.a)dot(plan.a.pos,draft)
   else if(plan.a&&!plan.redirect)pin(plan.a.pos,plan.a.name,true,draft)
   if(plan.b)pin(plan.b.pos,plan.b.name,false,draft)
+  numbered(plan.vias.filter(Boolean),draft)
 }
 export function onPick(fn){
-  map.on('click',e=>{const p=e.latlng.wrap();if(Math.abs(p.lat)<=85)fn([p.lat,p.lng])})
+  map.on('click',e=>{
+    const p=e.latlng.wrap()
+    clearTimeout(clickTimer)
+    if(pendingClick&&pendingClick.point.distanceTo(e.containerPoint)>8)pendingClick.run()
+    const run=()=>{pendingClick=null;if(Math.abs(p.lat)<=85)fn([p.lat,p.lng])}
+    pendingClick={point:e.containerPoint,run}
+    clickTimer=setTimeout(run,320)
+  })
+  map.on('dblclick',()=>{clearPick();stopFollow()})
 }
-map.on('dragstart',stopFollow)
+map.on('dragstart',()=>{clearTimeout(clickTimer);pendingClick=null;stopFollow()})
 el('plus').onclick=()=>map.zoomIn()
 el('minus').onclick=()=>map.zoomOut()
 el('follow').onclick=()=>{

@@ -43,6 +43,7 @@ export function archive(state,track,now,reason='Смена цели'){
   if(done<0.01)return state.history
   const path=remaining?[...track.path.slice(0,low+1),pos]:track.path
   return [...state.history,{path,from:state.from,to:state.to,reason:remaining?reason:'Финиш',
+    stops:(state.stops||[]).filter(s=>s.index<path.length&&s.index<=low+(remaining?0:1)),
     start:state.start,goal:state.goal||state.path.at(-1),origin:state.origin||state.path[0],
     end:remaining?now:state.time+Math.max(0,track.total-state.offset)*3600/state.speed}]
 }

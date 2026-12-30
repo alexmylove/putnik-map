@@ -1,9 +1,11 @@
-import {measure,progress,change,archive,meters,validate,point,trackFor} from './walk.mjs?v=4'
+import {measure,progress,change,archive,meters,validate,point,trackFor} from './walk.mjs?v=5'
+import {itinerary,checkExtras,journal,capacity} from './journey.mjs'
+import {floatingJournal,noteEditor} from './notebook.mjs'
 import {read,save,subscribe} from './storage.mjs'
 import {search,route} from './services.mjs?v=4'
 import {coord,nearby,label,articles,isCoord} from './geography.mjs'
 import {icon} from './icons.mjs'
-import * as map from './map.mjs?v=4'
+import * as map from './map.mjs?v=5'
 
 const $=id=>document.getElementById(id)
 const distance=d=>d<1000?Math.floor(d)+' м':(d/1000).toLocaleString('ru',{maximumFractionDigits:2,minimumFractionDigits:2})+' км'
@@ -17,7 +19,16 @@ function node(tag,text,cls){
   if(cls)n.className=cls
   return n
 }
-let timer,state,track,plan,routeRequest,worker,towns,tab='town',busy=false,articleRequest
+let timer,state,track,plan,routeRequest,worker,towns,tab='town',busy=false,articleRequest,lastScan,previousTotal=0
+const notebook=floatingJournal()
+const edit=noteEditor(async changeNotes=>{
+  const next={...state,notes:changeNotes(state.notes||[])}
+  if(!await commit(next))return false
+  pins()
+  if($('log').open&&tab==='notes')entries()
+  return true
+})
+function pins(){map.drawNotes(state.notes||[],note=>edit(note.pos,note.name,note))}
 function toast(text,ms=4500){
   clearTimeout(timer)
   $('toast').textContent=text
@@ -84,25 +95,39 @@ function install(data,reset=true){
     mode=null
     $('sample').hidden=!state.demo
     map.render(state,track)
+    pins()
     showNames()
     for(const [p,n] of [[state.origin||state.path[0],state.from],[state.goal||state.path.at(-1),state.to]]){
       if(n&&isCoord(n))nearby(p).then(()=>{if(state.path===data.path)showNames()})
     }
-    towns=null
+    towns={current:[],history:[],loading:true}
+    previousTotal=state.history.reduce((n,h)=>n+measure(h.path).total,0)
     worker?.terminate()
-    worker=new Worker(new URL('./cities.mjs?v=4',import.meta.url),{type:'module'})
-    worker.onmessage=e=>{towns=e.data;if($('log').open&&tab==='town')entries()}
-    worker.onerror=()=>{towns={error:true};if($('log').open)entries()}
-    worker.postMessage({path:state.path,history:state.history.map(h=>h.path)})
+    worker=new Worker(new URL('./cities.mjs?v=5',import.meta.url),{type:'module'})
+    worker.onmessage=({data})=>{
+      if(data.settlements){towns.current.push(...data.settlements);towns.history.push(...data.history)}
+      if(data.rows){
+        if(data.current)towns.current.push(...data.rows)
+        else for(const row of data.rows)towns.history.push({...row,leg:data.leg})
+      }
+      if(data.partial)towns.partial=true
+      towns.loading=false
+      if($('log').open&&['town','archive'].includes(tab))updatePlaces()
+    }
+    worker.onerror=()=>{towns.partial=true;towns.loading=false;if($('log').open)entries()}
+    const done=position().done
+    lastScan=Math.floor(done/20000)
+    worker.postMessage({path:state.path,history:state.history.map(h=>h.path),done})
     map.fit()
   }
   tick()
+  if(reset&&$('log').open)entries()
 }
 async function commit(next,reset=false){
   if(busy)return false
   busy=true
   try{
-    const saved=await save(next,state?.rev)
+    const saved=await save({notes:state?.notes||[],...next},state?.rev)
     if(reset)leavePlan()
     install(saved,reset)
     return true
@@ -111,7 +136,7 @@ async function commit(next,reset=false){
 }
 async function init(){
   const data=await read()
-  if(data)install(validate(data))
+  if(data)install(checkExtras(validate(data)))
   else{
     const path=await (await fetch('alps.json')).json()
     const sample={version:1,demo:true,from:'Интерлакен',to:'Бриенц',speed:5,path,history:[],running:true,time:Date.now(),offset:measure(path).total*.38}
@@ -129,6 +154,8 @@ async function init(){
     }
   }
   welcome()
+  const settings=notebook.saved()
+  if(settings.open){openLog(settings.tab||'town');notebook.fold(settings.fold)}
 }
 function welcome(){
   try{
@@ -192,6 +219,7 @@ $('pause').onclick=()=>commit(change(state,track,Date.now(),{running:!state.runn
 
 function leavePlan(){
   routeRequest?.abort()
+  map.clearPick()
   hold=null
   plan=null
   $('dashboard').hidden=false
@@ -202,14 +230,16 @@ function leavePlan(){
 }
 function begin(redirect,move=false){
   if(!state)return
+  map.clearPick()
   map.resetHistory()
   map.stopFollow()
-  plan={redirect,move,field:redirect?'b':'a',a:redirect?{pos:position().pos,name:'Путник'}:null}
+  plan={redirect,move,vias:[],cache:new Map(),field:redirect?'b':'a',a:redirect?{pos:position().pos,name:'Путник'}:null}
   $('dashboard').hidden=true
   $('handle').hidden=true
   $('planner').hidden=false
   $('planTitle').textContent=move?'Перенести путника':redirect?'Новая цель':'Новый маршрут'
   $('end').hidden=move
+  $('waypoints').hidden=move
   $('start').disabled=redirect
   $('summary').textContent=move?'Выберите точку на карте или через поиск. Путник останется там до выбора цели.':redirect?'Пройденная часть пути сохранится.':state.demo?'Свой маршрут заменит пример.':'Текущий путь останется в журнале.'
   refreshPlan()
@@ -223,7 +253,28 @@ function refreshPlan(){
   pointText($('end'),'Б',plan.b,'Куда')
   $('start').classList.toggle('active',plan.field==='a')
   $('end').classList.toggle('active',plan.field==='b')
-  $('hint').textContent=plan.message||'Укажите '+(plan.field==='a'?'старт':'цель')+' на карте или через поиск.'
+  $('vias').replaceChildren()
+  plan.vias.forEach((via,i)=>{
+    const row=node('div','','via'),button=node('button','','point')
+    pointText(button,i+1,via,'Укажите остановку')
+    button.classList.toggle('active',plan.field===i)
+    button.onclick=()=>{plan.field=i;refreshPlan()}
+    row.append(button)
+    for(const [offset,text,title] of [[-1,'↑','Выше'],[1,'↓','Ниже'],[0,'×','Удалить']]){
+      const action=node('button',text)
+      action.title=title
+      action.disabled=plan.sending||!plan.vias[i+offset]&&offset!==0
+      action.onclick=()=>{
+        if(offset){const [item]=plan.vias.splice(i,1);plan.vias.splice(i+offset,0,item)}
+        else plan.vias.splice(i,1)
+        rebuild()
+      }
+      row.append(action)
+    }
+    $('vias').append(row)
+  })
+  $('addVia').disabled=plan.sending||plan.vias.includes(null)
+  $('hint').textContent=plan.message||'Укажите '+(plan.field==='a'?'старт':plan.field==='b'?'цель':'остановку')+' на карте или через поиск.'
   $('go').disabled=plan.sending||(!plan.route&&!plan.failed)
   $('go').innerHTML=plan.loading?'Строим маршрут…':plan.failed?'Построить заново':plan.sending?'Уточняем путь…':'Отправиться в путь '+icon('arrow')
   if(plan.move){
@@ -234,41 +285,72 @@ function refreshPlan(){
   map.preview(plan)
 }
 $('new').onclick=()=>begin(false)
+$('addVia').onclick=()=>{plan.vias.push(null);rebuild()}
 $('relocate').onclick=()=>begin(false,true)
 $('redirect').onclick=()=>begin(true)
 $('cancel').onclick=()=>{leavePlan();map.fit()}
 $('fit').onclick=()=>{
   if(!$('back').hidden)map.resetHistory()
-  const points=[plan?.a?.pos,plan?.b?.pos].filter(Boolean)
+  const points=[plan?.a,...(plan?.vias||[]),plan?.b].filter(Boolean).map(p=>p.pos)
   map.fit(plan?.route?.path||(points.length?points:undefined))
 }
 $('start').onclick=()=>{plan.field='a';refreshPlan()}
 $('end').onclick=()=>{plan.field='b';refreshPlan()}
-map.onPick(p=>{
+function inspect(pos,name){
   if(!state)return
-  if(!plan)begin(!state.demo)
-  pick(p)
-})
+  if(plan)return pick(pos,name)
+  if(innerWidth<=760){$('panel').classList.add('compact');if($('log').open)notebook.fold(true)}
+  const box=node('div','','place-info'),heading=node('strong',label(pos,name)||'Ищем объект…')
+  box.append(heading,node('small',coord(pos)))
+  if(!label(pos,name))nearby(pos).then(value=>heading.textContent=value||'Точка на карте')
+  const match=[...towns.history,...towns.current].find(t=>t.feature&&t.town[2]===name&&meters(t.town,pos)<2)
+  if(match)box.append(node('small',match.town[4]))
+  const actions=node('div','','place-actions')
+  for(const [title,run] of [['Заметка',()=>edit(pos,heading.textContent==='Ищем объект…'?coord(pos):heading.textContent)],['Отсюда',()=>{begin(false);pick(pos,name)}],['Сюда',()=>{begin(true);pick(pos,name)}]]){
+    const b=node('button',title)
+    b.onclick=()=>{map.clearPick();run()}
+    actions.append(b)
+  }
+  const osm=node('a','Открыть в OpenStreetMap ↗')
+  const osmId=match?.town[5]?.match(/^osm:([nwr])(\d+)$/)
+  osm.href=osmId?'https://www.openstreetmap.org/'+({n:'node',w:'way',r:'relation'})[osmId[1]]+'/'+osmId[2]:'https://www.openstreetmap.org/?mlat='+pos[0]+'&mlon='+pos[1]+'#map=18/'+pos.join('/')
+  osm.target='_blank';osm.rel='noopener'
+  box.append(actions,osm)
+  map.inspect(pos,box)
+}
+map.onPick(inspect)
 async function pick(pos,name){
   if(!plan||plan.sending)return
   routeRequest?.abort()
   const field=plan.field
-  const chosen=plan[field]={pos,name:label(pos,name)||coord(pos)}
+  const chosen={pos,name:label(pos,name)||coord(pos)}
+  if(typeof field==='number')plan.vias[field]=chosen
+  else plan[field]=chosen
   if(isCoord(chosen.name))nearby(pos).then(value=>{
-    if(value&&plan?.[field]===chosen){
+    if(value&&plan&&(plan[field]===chosen||plan.vias.includes(chosen))){
       chosen.name=value
       if(!plan.sending)refreshPlan()
     }
   })
+  return rebuild()
+}
+function build(pos,request){
+  const selected=plan
+  return itinerary([{pos},...plan.vias,plan.b],request.signal,route,(i,n)=>{
+    if(n>1&&plan===selected)$('hint').textContent='Строим участок '+i+' из '+n+'…'
+  },plan.cache)
+}
+async function rebuild(){
+  routeRequest?.abort()
   plan.route=null
   plan.failed=false
   plan.message=''
-  plan.loading=!!(plan.a&&plan.b)
+  plan.loading=!!(plan.a&&plan.b&&!plan.vias.includes(null))
   if(plan.loading)plan.message='Ищем пеший путь между А и Б…'
   $('summary').textContent=plan.move?'Перенос не добавит километров. '+(state.demo?'Пример будет заменён.':'Путь сохранится в истории.'):''
-  plan.field=plan.a&&!plan.move?'b':'a'
+  plan.field=plan.vias.includes(null)?plan.vias.indexOf(null):plan.a&&!plan.move?'b':'a'
   refreshPlan()
-  if(!plan.a||!plan.b)return
+  if(!plan.loading)return
   if(plan.redirect)plan.a.pos=position().pos
   const request=routeRequest=new AbortController()
   const slow=setTimeout(()=>{
@@ -278,13 +360,13 @@ async function pick(pos,name){
     }
   },5500)
   try{
-    const result=await route(plan.a.pos,plan.b.pos,request.signal)
+    const result=await build(plan.a.pos,request)
     if(request.signal.aborted)return
     plan.route=result
     plan.loading=false
     plan.message=distance(result.total)+'  ·  '+duration(result.total*3.6/state.speed)+'  ·  '+state.speed+' км/ч'
     refreshPlan()
-    const gap=Math.max(meters(plan.a.pos,result.path[0]),meters(plan.b.pos,result.path.at(-1)))
+    const gap=result.gap
     $('summary').textContent=gap>20?'Точки привязаны к дороге. Смещение до '+Math.ceil(gap)+' м.':'Пешком · '+result.provider
     map.fit(result.path)
   }catch(e){
@@ -303,7 +385,7 @@ $('go').onclick=async()=>{
     if(await commit({version:1,path:[a.pos],from:a.name,to:'',speed:state.speed,time:now,running:false,offset:0,history},true))toast('Путник на новом старте. Выберите цель, чтобы начать путь.')
     return
   }
-  if(plan?.failed)return pick(plan[plan.field].pos,plan[plan.field].name)
+  if(plan?.failed)return rebuild()
   if(!plan?.route||plan.sending)return
   const selected=plan
   selected.sending=true
@@ -313,7 +395,7 @@ $('go').onclick=async()=>{
     if(plan.redirect)hold=Date.now()
     if(plan.redirect&&meters(plan.a.pos,position().pos)>2){
       $('hint').textContent='Уточняем положение путника…'
-      result=await route(position().pos,plan.b.pos,routeRequest.signal)
+      result=await build(position().pos,routeRequest)
     }
     if(selected!==plan)return
     const now=hold??Date.now(),p=progress(state,track,now)
@@ -325,6 +407,7 @@ $('go').onclick=async()=>{
     const start=Date.now()
     const origin=plan.redirect?p.pos:plan.a.pos
     const next={version:1,history,from:label(origin,from)||from,to:plan.b.name,goal:plan.b.pos,origin,speed:state.speed,path,running:true,time:start,start,offset:0}
+    next.stops=result.stops.map((s,i)=>({...s,name:plan.vias[i].name,index:s.index+path.length-result.path.length}))
     if(await commit(next,true))toast('В путь! Прогресс сохраняется автоматически.')
   }catch(e){if(plan===selected)$('hint').textContent=e.message}
   finally{hold=null;if(plan===selected){plan.sending=false;$('go').disabled=false}}
@@ -350,9 +433,8 @@ $('searchBox').onsubmit=async e=>{
       btn.onclick=()=>{
         list.hidden=true
         $('query').value=''
-        if(!plan)begin(!state.demo)
-        pick(item.pos,item.name)
         map.center(item.pos,14)
+        inspect(item.pos,item.name)
       }
       list.append(btn)
     }
@@ -379,12 +461,15 @@ function historyRow(leg,current,p){
   if(!current)btn.append(node('small','Остановка · '+when(leg.end)))
   else if(!p.remaining)btn.append(node('small','Финиш · '+when(state.time+(track.total-state.offset)*3600/state.speed)))
   btn.append(node('small',coord(a)+' → '+coord(b)))
+  if(leg.stops?.length)btn.append(node('small','Через '+leg.stops.map(s=>label(s.pos,s.name)||coord(s.pos)).join(' → ')))
   if(!current&&leg.reason&&reason!=='Финиш')btn.append(node('small','Остановка · '+coord(leg.path.at(-1))))
   btn.append(node('span','Показать на карте ↗'))
   btn.onclick=()=>{
-    $('log').close()
+    if(plan){toast('Сначала завершите выбор маршрута.');return}
+    map.clearPick()
+    notebook.fold(true)
     if(current){map.resetHistory();map.fit()}
-    else map.showLeg(leg.path,label(a,leg.from)||'Старт',reason==='Финиш'?(label(b,leg.to)||'Цель'):reason)
+    else map.showLeg(leg.path,label(a,leg.from)||'Старт',reason==='Финиш'?(label(b,leg.to)||'Цель'):reason,leg.stops)
   }
   row.append(btn)
   return row
@@ -415,59 +500,124 @@ function wikiInfo(info,pages,town){
   show()
   info.append(select,extract,link)
 }
+function noteRows(list){
+  const add=node('button','＋ Заметка здесь','secondary add-note')
+  add.onclick=()=>edit(position().pos,'У путника')
+  list.append(add)
+  for(const note of state.notes||[]){
+    const row=node('div','','entry note-entry'),btn=node('button',note.name)
+    btn.append(node('small',when(note.time)+' · '+coord(note.pos)))
+    if(note.text)btn.append(node('span',note.text))
+    for(const src of note.images){
+      const img=new Image()
+      img.src=src;img.alt='Фото к заметке'
+      btn.append(img)
+    }
+    btn.onclick=()=>edit(note.pos,note.name,note)
+    const view=node('button','На карте ↗','link')
+    view.onclick=()=>showPoint(note.pos,note.name)
+    row.append(btn,view)
+    list.append(row)
+  }
+  if(!state.notes?.length)list.append(node('p','Нажмите на карту и выберите «Заметка» или оставьте запись у путника.'))
+}
+function showPoint(pos,name){
+  if(plan){toast('Сначала завершите выбор маршрута.');return}
+  if(innerWidth<1050)notebook.fold(true)
+  map.stopFollow()
+  map.center(pos,16)
+  inspect(pos,name)
+}
+function placeRow({town,feature,at,leg}){
+  const row=node('div','','entry place-row'),btn=node('button',town[2]),info=node('p','')
+  const pos=town.slice(0,2)
+  info.hidden=true
+  btn.append(node('small',(feature?town[4]:'Населённый пункт · '+town[4])+' · '+(leg===undefined?'':'Ранее · ')+(at?'На отметке '+distance(at):'У старта')+' ↓'))
+  btn.onclick=async()=>{
+    if(info.children.length){info.hidden=!info.hidden;return}
+    articleRequest?.abort()
+    info.hidden=false
+    info.textContent='Ищем справку…'
+    const request=articleRequest=new AbortController()
+    const pages=await articles(town,request.signal).catch(()=>[])
+    if(request.signal.aborted){info.hidden=true;return}
+    wikiInfo(info,pages,town)
+  }
+  const view=node('button','↗','mini'),write=node('button','＋','mini')
+  view.title='На карте';write.title='Заметка'
+  view.onclick=()=>showPoint(pos,town[2])
+  write.onclick=()=>edit(pos,town[2])
+  row.append(btn,view,write,info)
+  return row
+}
+function updatePlaces(){
+  const list=$('entries')
+  const rows=journal(towns,position().done)
+  const visible=tab==='town'?rows.slice(0,capacity):rows.slice(capacity)
+  const extra=rows.length-capacity
+  $('archiveTab').textContent=extra>0?'Архив '+extra:'Архив'
+  $('notice').textContent=(tab==='town'?'Места рядом с путём · радиус 1 км':'Записи старше последних '+capacity)+(towns.partial?' · Часть данных недоступна':'')
+  if(!visible.length){
+    list.textContent=towns.loading?'Сверяемся со справочником…':tab==='archive'?'В архиве пока нет мест.':'Здесь появятся места вдоль пройденного пути.'
+    return
+  }
+  if(!list.children.length)list.replaceChildren()
+  const keep=new Map(Array.from(list.children,n=>[n.dataset.place,n]))
+  for(const [i,item] of visible.entries()){
+    const id=[item.town[5],item.leg,item.at].join(':')
+    const row=keep.get(id)||placeRow(item)
+    row.dataset.place=id
+    if(list.children[i]!==row)list.insertBefore(row,list.children[i]||null)
+    keep.delete(id)
+  }
+  keep.forEach(row=>row.remove())
+}
+function summary(){
+  const p=position()
+  $('lifetime').textContent='Всего пройдено '+distance(previousTotal+p.done)+(state.demo?' · Пример в Альпах':'')
+  $('google').href='https://www.google.com/maps/search/?api=1&query='+p.pos.join(',')
+}
+setInterval(()=>{
+  if(!state||!towns||document.hidden)return
+  const done=position().done
+  if(Math.floor(done/20000)>lastScan){
+    lastScan=Math.floor(done/20000)
+    worker.postMessage({done})
+  }
+  if(!$('log').open)return
+  summary()
+  if(tab==='town'||tab==='archive')updatePlaces()
+},1000)
 function entries(){
   articleRequest?.abort()
   const list=$('entries')
   list.replaceChildren()
-  $('townTab').classList.toggle('active',tab==='town')
-  $('legTab').classList.toggle('active',tab==='leg')
+  $('notice').textContent=''
+  for(const key of ['town','leg','notes','archive'])$(key+'Tab').classList.toggle('active',tab===key)
+  summary()
+  if(tab==='notes')return noteRows(list)
   const p=position()
-  const total=state.history.reduce((n,h)=>n+measure(h.path).total,p.done)
-  $('lifetime').textContent='Всего пройдено '+distance(total)+(state.demo?' · Пример в Альпах':'')
-  $('google').href='https://www.google.com/maps/search/?api=1&query='+p.pos.join(',')
   if(tab==='leg'){
     if(track.total)list.append(historyRow(state,true,p))
     for(const leg of [...state.history].reverse())list.append(historyRow(leg,false,p))
     if(!list.children.length)list.textContent='Здесь появятся ваши маршруты после старта.'
     return
   }
-  if(!towns||towns.error){list.textContent=towns?'Справочник недоступен':'Сверяемся со справочником…';return}
-  const unique=new Set()
-  for(const {town} of [...towns.history,...towns.current.filter(t=>t.at<=p.done)]){
-    if(unique.has(town[5]))continue
-    unique.add(town[5])
-    const row=node('div','','entry'),btn=node('button',town[2]+' · '+town[4]),info=node('p','')
-    info.hidden=true
-    btn.append(node('small','О месте ↓'))
-    btn.onclick=async()=>{
-      if(info.children.length){info.hidden=!info.hidden;return}
-      articleRequest?.abort()
-      info.hidden=false
-      info.textContent='Ищем справку…'
-      const request=articleRequest=new AbortController()
-      const pages=await articles(town,request.signal).catch(()=>[])
-      if(request.signal.aborted){info.hidden=true;return}
-      wikiInfo(info,pages,town)
-    }
-    row.append(btn,info)
-    list.append(row)
-  }
-  if(!unique.size)list.textContent='Здесь появятся города и посёлки рядом с пройденным путём.'
+  updatePlaces()
 }
 function openLog(view){
   if(!state)return
   if(!$('back').hidden){map.resetHistory();map.fit()}
   tab=view
   entries()
-  $('log').showModal()
-  $('log').scrollTop=0
+  notebook.show(view)
+  $('scrollLog').scrollTop=0
 }
 $('journal').onclick=()=>openLog('town')
 $('history').onclick=$('back').onclick=()=>openLog('leg')
-$('townTab').onclick=()=>{tab='town';entries()}
-$('legTab').onclick=()=>{tab='leg';entries()}
+for(const key of ['town','leg','notes','archive'])$(key+'Tab').onclick=()=>openLog(key)
 $('close').onclick=()=>$('log').close()
-$('log').onclose=()=>articleRequest?.abort()
+$('log').onclose=()=>{articleRequest?.abort();notebook.store({open:false})}
 $('export').onclick=()=>{
   const link=document.createElement('a')
   link.download='putnik-'+new Date().toISOString().slice(0,10)+'.json'
@@ -481,11 +631,10 @@ $('file').onchange=async e=>{
   e.target.value=''
   if(!file)return
   try{
-    if(file.size>50000000)throw Error()
-    const data=validate(JSON.parse(await file.text()))
-    if(confirm('Заменить текущий путь и журнал данными из файла?')){
+    const data=checkExtras(validate(JSON.parse(await file.text())))
+    if(confirm('Заменить текущий путь, журнал и заметки данными из файла?')){
       $('log').close()
-      await commit(data,true)
+      await commit({notes:[],...data},true)
     }
   }catch{alert('Файл пути повреждён или слишком велик. Текущий путь сохранён.')}
 }

@@ -7,9 +7,10 @@
 <title>Путник — путешествие по карте мира</title>
 <link rel="icon" href="mark.svg">
 <link rel="stylesheet" href="vendor/leaflet.css">
-<link rel="stylesheet" href="style.css?v=4">
+<link rel="stylesheet" href="style.css?v=5">
+<link rel="stylesheet" href="journal.css">
 <script src="vendor/leaflet.js"></script>
-<script type="module" src="app.mjs?v=4"></script>
+<script type="module" src="app.mjs?v=5"></script>
 </head>
 <body>
 <main id="map" aria-label="Интерактивная карта мира"></main>
@@ -42,7 +43,9 @@
 <section id="planner" hidden>
 <div class="row"><h2 id="planTitle"></h2><button class="icon" id="cancel" title="Отменить"><i data-icon="close"></i></button></div>
 <p id="hint" role="status"></p>
-<button class="point" id="start"></button><button class="point" id="end"></button>
+<button class="point" id="start"></button>
+<div id="waypoints"><div id="vias"></div><button class="link" id="addVia">＋ Добавить остановку</button></div>
+<button class="point" id="end"></button>
 <p id="summary"></p>
 <button class="primary" id="go" disabled>Отправиться в путь <i data-icon="arrow"></i></button>
 </section>
@@ -50,10 +53,13 @@
 <div id="legend" class="surface"><span>Пройдено</span><span>Впереди</span></div>
 <div id="toast" hidden role="status"></div>
 <button class="surface" id="back" hidden>← К истории маршрутов</button>
-<dialog id="log">
-<div class="row"><h2>Путевой журнал</h2><button class="icon" id="close" title="Закрыть"><i data-icon="close"></i></button></div>
+<dialog id="log" aria-label="Путевой журнал">
+<div id="grip" class="row"><h2>Путевой журнал</h2><button id="fold" class="icon" title="Свернуть">−</button><button class="icon" id="close" title="Закрыть"><i data-icon="close"></i></button></div>
+<div id="logBody">
 <p id="lifetime"></p>
-<div class="tabs"><button id="townTab">Места</button><button id="legTab">Маршруты</button></div>
+<div class="tabs"><button id="townTab">Места</button><button id="legTab">Маршруты</button><button id="notesTab">Заметки</button><button id="archiveTab">Архив</button></div>
+<div id="scrollLog">
+<div id="notice"></div>
 <div id="entries"></div>
 <footer>
 <a id="google" target="_blank" rel="noopener">Путник в Google Картах ↗</a>
@@ -61,6 +67,16 @@
 <div class="row"><button id="export" class="secondary">Скачать путь</button><button id="import" class="secondary">Загрузить из файла</button><input id="file" type="file" accept=".json" hidden></div>
 <small>Места поблизости по данным <a href="https://www.geonames.org/" target="_blank">GeoNames</a> · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. Выдержки из Википедии · <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>. Статьи отсортированы по размеру в байтах.</small>
 </footer>
+</div></div>
+</dialog>
+<dialog id="editor" aria-label="Заметка на карте">
+<div class="row"><h2 id="editTitle">Новая заметка</h2><button class="icon" id="dismiss" title="Закрыть"><i data-icon="close"></i></button></div>
+<p id="notePlace"></p>
+<textarea id="memo" maxlength="5000" placeholder="Что запомнилось в этом месте?" aria-label="Текст заметки"></textarea>
+<div id="gallery"></div>
+<label class="upload">＋ Прикрепить фотографии<input id="pictures" type="file" accept="image/jpeg,image/png,image/webp" multiple hidden></label>
+<p id="noteError" role="alert"></p>
+<div class="actions"><button class="secondary" id="erase">Удалить</button><button class="primary" id="saveNote">Сохранить</button></div>
 </dialog>
 <noscript>Для работы карты включите JavaScript.</noscript>
 </body></html>
